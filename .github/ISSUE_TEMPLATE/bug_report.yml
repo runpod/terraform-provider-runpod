@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in the Runpod Terraform provider does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste an API key, a token or a full request header into this issue. Terraform state and
+        plan output can carry credentials, so redact before pasting.
+        Suspected vulnerabilities go to security@runpod.io, not here: see [SECURITY.md](https://github.com/runpod/terraform-provider-runpod/blob/main/SECURITY.md).
+
+        The 1.x provider is frozen and built on the retired REST v1 API. Upgrade to 2.x before filing a bug against it.
+
+  - type: input
+    id: provider-version
+    attributes:
+      label: Provider version
+      description: For example 2.0.0. From `terraform version` or your lock file.
+    validations:
+      required: true
+
+  - type: input
+    id: terraform-version
+    attributes:
+      label: Terraform or OpenTofu version
+      description: Output of `terraform version`, including the platform.
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead. Say which resource or data source is involved.
+    validations:
+      required: true
+
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Terraform configuration
+      description: The smallest configuration that shows the problem, with credentials removed.
+      render: hcl
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Terraform output
+      description: The error from plan or apply, with credentials removed. `TF_LOG=DEBUG` output helps when the error is an API response.
+      render: text
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Whether it is reproducible, when it started, what you have already tried.

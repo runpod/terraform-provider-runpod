@@ -2,8 +2,10 @@ package provider
 
 import (
 	"context"
+	"net/url"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/runpod/go-sdk/v2/lib/catalog"
 	sdktypes "github.com/runpod/go-sdk/v2/lib/types"
 )
@@ -11,7 +13,7 @@ import (
 func TestFlattenCatalogTemplates(t *testing.T) {
 	ctx := context.Background()
 
-	state, diags := flattenCatalogTemplates(ctx, string(catalog.CatalogTemplateSourceVerified), []sdktypes.Template{
+	state, diags := flattenCatalogTemplates(ctx, string(catalog.CatalogTemplateSourceVerified), []sdktypes.CatalogTemplate{
 		{
 			Id:                  "tpl_public",
 			Name:                "RunPod PyTorch",
@@ -84,4 +86,43 @@ func TestFlattenCatalogTemplatesEmpty(t *testing.T) {
 	}
 
 	assertDataSourceModelFits(t, NewCatalogTemplatesDataSource, state)
+}
+
+// The catalog list is cursor-paginated, so a Read that fires one request
+// writes only the first page to state and calls it the whole slice. Both pages
+// have to arrive in order, the cursor has to be passed through verbatim, and
+// the selected source has to ride along on every page.
+func TestCatalogTemplatesDataSourceFollowsPaginationCursor(t *testing.T) {
+	ctx := context.Background()
+
+	var queries []string
+	srv := pagingServer(t, &queries, "cur_catalog_2",
+		`{"templates":[{"id":"tpl_first","name":"first","image":"runpod/pytorch:1.0.2","category":"NVIDIA",`+
+			`"disk":20,"public":true,"serverless":false}],`+
+			`"pagination":{"hasNextPage":true,"nextCursor":"cur_catalog_2"}}`,
+		`{"templates":[{"id":"tpl_second","name":"second","image":"runpod/pytorch:1.0.2","category":"CPU",`+
+			`"disk":10,"public":true,"serverless":true}],`+
+			`"pagination":{"hasNextPage":false,"nextCursor":null}}`)
+
+	var state catalogTemplatesDataSourceModel
+	config := map[string]tftypes.Value{"source": tftypes.NewValue(tftypes.String, "verified")}
+	readDataSource(ctx, t, &catalogTemplatesDataSource{client: shimTestClient(t, srv.URL)}, config, &state)
+
+	if len(queries) != 2 {
+		t.Fatalf("queries = %q, want two requests", queries)
+	}
+	for i, wantCursor := range []string{"", "cur_catalog_2"} {
+		values, err := url.ParseQuery(queries[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if values.Get("cursor") != wantCursor || values.Get("source") != "verified" {
+			t.Errorf("request %d query = %q, want cursor %q and source verified", i+1, queries[i], wantCursor)
+		}
+	}
+	if len(state.Templates) != 2 ||
+		state.Templates[0].Id.ValueString() != "tpl_first" ||
+		state.Templates[1].Id.ValueString() != "tpl_second" {
+		t.Fatalf("templates = %+v, want both pages in order", state.Templates)
+	}
 }

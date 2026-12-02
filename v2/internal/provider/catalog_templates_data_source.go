@@ -81,19 +81,24 @@ func (d *catalogTemplatesDataSource) Read(ctx context.Context, req datasource.Re
 		source = catalog.ListPublicTemplatesParamsSource(config.Source.ValueString())
 	}
 
-	apiResp, err := d.client.Catalog.ListPublicTemplatesWithResponse(ctx,
-		&catalog.ListPublicTemplatesParams{Source: &source})
+	allTemplates, err := listAllPages(ctx, func(ctx context.Context, cursor *string) ([]sdktypes.CatalogTemplate, sdktypes.Pagination, error) {
+		apiResp, err := d.client.Catalog.ListPublicTemplatesWithResponse(ctx,
+			&catalog.ListPublicTemplatesParams{Source: &source, Cursor: cursor})
+		if err != nil {
+			return nil, sdktypes.Pagination{}, err
+		}
+		if apiResp.JSON200 == nil {
+			return nil, sdktypes.Pagination{}, fmt.Errorf("API returned status %d: %s",
+				apiResp.HTTPResponse.StatusCode, boundedBody(apiResp.Body))
+		}
+		return apiResp.JSON200.Templates, apiResp.JSON200.Pagination, nil
+	})
 	if err != nil {
 		resp.Diagnostics.AddError("Listing public templates failed", err.Error())
 		return
 	}
-	if apiResp.JSON200 == nil {
-		resp.Diagnostics.AddError("Listing public templates failed",
-			fmt.Sprintf("API returned status %d: %s", apiResp.HTTPResponse.StatusCode, boundedBody(apiResp.Body)))
-		return
-	}
 
-	state, diags := flattenCatalogTemplates(ctx, string(source), apiResp.JSON200.Templates)
+	state, diags := flattenCatalogTemplates(ctx, string(source), allTemplates)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -101,7 +106,7 @@ func (d *catalogTemplatesDataSource) Read(ctx context.Context, req datasource.Re
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func flattenCatalogTemplates(ctx context.Context, source string, catalogTemplates []sdktypes.Template) (catalogTemplatesDataSourceModel, diag.Diagnostics) {
+func flattenCatalogTemplates(ctx context.Context, source string, catalogTemplates []sdktypes.CatalogTemplate) (catalogTemplatesDataSourceModel, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
 	state := catalogTemplatesDataSourceModel{
@@ -116,7 +121,7 @@ func flattenCatalogTemplates(ctx context.Context, source string, catalogTemplate
 	return state, diags
 }
 
-func flattenCatalogTemplate(ctx context.Context, template sdktypes.Template) (templateDetailModel, diag.Diagnostics) {
+func flattenCatalogTemplate(ctx context.Context, template sdktypes.CatalogTemplate) (templateDetailModel, diag.Diagnostics) {
 	model := templateDetailModel{
 		Id:           types.StringValue(template.Id),
 		Name:         types.StringValue(template.Name),

@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
+	"github.com/oapi-codegen/nullable"
 	"github.com/runpod/go-sdk/v2/lib/networkvolumes"
 	"github.com/runpod/go-sdk/v2/lib/pods"
 	"github.com/runpod/go-sdk/v2/lib/serverless"
@@ -992,9 +993,10 @@ func expandCreateEndpoint(ctx context.Context, plan serverlessEndpointResourceMo
 	// omitted one is Unknown rather than null. The guard has to check both, or
 	// the request carries an empty workers object.
 	workers := struct {
-		IdleTimeout *int `json:"idleTimeout,omitempty"`
-		Max         *int `json:"max,omitempty"`
-		Min         *int `json:"min,omitempty"`
+		IdleTimeout *int                   `json:"idleTimeout,omitempty"`
+		InitTimeout nullable.Nullable[int] `json:"initTimeout,omitempty"`
+		Max         *int                   `json:"max,omitempty"`
+		Min         *int                   `json:"min,omitempty"`
 	}{}
 	workersSet := false
 	if !plan.WorkersMin.IsNull() && !plan.WorkersMin.IsUnknown() {

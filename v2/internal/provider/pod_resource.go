@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -26,6 +29,7 @@ import (
 	"github.com/runpod/go-sdk/v2/legacy" //nolint:staticcheck // deprecated on purpose: the shim client goes when REST v2 carries these fields
 	"github.com/runpod/go-sdk/v2/lib/pods"
 	sdktypes "github.com/runpod/go-sdk/v2/lib/types"
+	"github.com/runpod/go-sdk/v2/wait"
 )
 
 var (
@@ -51,54 +55,56 @@ type podResource struct {
 }
 
 type podResourceModel struct {
-	Id                  types.String  `tfsdk:"id"`
-	Name                types.String  `tfsdk:"name"`
-	Image               types.String  `tfsdk:"image"`
-	TemplateId          types.String  `tfsdk:"template_id"`
-	GpuTypeId           types.String  `tfsdk:"gpu_type_id"`
-	GpuCount            types.Int64   `tfsdk:"gpu_count"`
-	AllowedCudaVersions types.List    `tfsdk:"allowed_cuda_versions"`
-	MinCudaVersion      types.String  `tfsdk:"min_cuda_version"`
-	MinRamPerGpu        types.Int64   `tfsdk:"min_ram_per_gpu"`
-	MinVcpuCountPerGpu  types.Int64   `tfsdk:"min_vcpu_count_per_gpu"`
-	CpuTypeId           types.String  `tfsdk:"cpu_type_id"`
-	VcpuCount           types.Int64   `tfsdk:"vcpu_count"`
-	Cloud               types.String  `tfsdk:"cloud"`
-	Disk                types.Int64   `tfsdk:"disk"`
-	PersistentVolume    types.Object  `tfsdk:"persistent_volume"`
-	NetworkVolumes      types.List    `tfsdk:"network_volumes"`
-	GlobalVolumes       types.List    `tfsdk:"global_volumes"`
-	StartSsh            types.Bool    `tfsdk:"start_ssh"`
-	StartJupyter        types.Bool    `tfsdk:"start_jupyter"`
-	Args                types.String  `tfsdk:"args"`
-	Env                 types.Map     `tfsdk:"env"`
-	Ports               types.List    `tfsdk:"ports"`
-	DataCenterIds       types.List    `tfsdk:"data_center_ids"`
-	GlobalNetworking    types.Bool    `tfsdk:"global_networking"`
-	Registry            types.String  `tfsdk:"registry"`
-	DesiredState        types.String  `tfsdk:"desired_state"`
-	Status              types.String  `tfsdk:"status"`
-	DataCenterId        types.String  `tfsdk:"data_center_id"`
-	CreatedAt           types.String  `tfsdk:"created_at"`
-	StartedAt           types.String  `tfsdk:"started_at"`
-	Cost                types.Float64 `tfsdk:"cost"`
-	Locked              types.Bool    `tfsdk:"locked"`
-	CudaVersion         types.String  `tfsdk:"cuda_version"`
-	MemoryInGb          types.Float64 `tfsdk:"memory_in_gb"`
-	ClusterId           types.String  `tfsdk:"cluster_id"`
-	ClusterIp           types.String  `tfsdk:"cluster_ip"`
-	Runtime             types.Object  `tfsdk:"runtime"`
-	MachineId           types.String  `tfsdk:"machine_id"`
-	DockerEntrypoint    types.List    `tfsdk:"docker_entrypoint"`
-	DockerStartCmd      types.List    `tfsdk:"docker_start_cmd"`
-	VolumeEncrypted     types.Bool    `tfsdk:"volume_encrypted"`
+	Id                  types.String   `tfsdk:"id"`
+	Name                types.String   `tfsdk:"name"`
+	Image               types.String   `tfsdk:"image"`
+	TemplateId          types.String   `tfsdk:"template_id"`
+	GpuTypeId           types.String   `tfsdk:"gpu_type_id"`
+	GpuCount            types.Int64    `tfsdk:"gpu_count"`
+	AllowedCudaVersions types.List     `tfsdk:"allowed_cuda_versions"`
+	MinCudaVersion      types.String   `tfsdk:"min_cuda_version"`
+	MinRamPerGpu        types.Int64    `tfsdk:"min_ram_per_gpu"`
+	MinVcpuCountPerGpu  types.Int64    `tfsdk:"min_vcpu_count_per_gpu"`
+	CpuTypeId           types.String   `tfsdk:"cpu_type_id"`
+	VcpuCount           types.Int64    `tfsdk:"vcpu_count"`
+	Cloud               types.String   `tfsdk:"cloud"`
+	Disk                types.Int64    `tfsdk:"disk"`
+	PersistentVolume    types.Object   `tfsdk:"persistent_volume"`
+	NetworkVolumes      types.List     `tfsdk:"network_volumes"`
+	GlobalVolumes       types.List     `tfsdk:"global_volumes"`
+	StartSsh            types.Bool     `tfsdk:"start_ssh"`
+	StartJupyter        types.Bool     `tfsdk:"start_jupyter"`
+	Args                types.String   `tfsdk:"args"`
+	Env                 types.Map      `tfsdk:"env"`
+	Ports               types.List     `tfsdk:"ports"`
+	DataCenterIds       types.List     `tfsdk:"data_center_ids"`
+	GlobalNetworking    types.Bool     `tfsdk:"global_networking"`
+	Registry            types.String   `tfsdk:"registry"`
+	DesiredState        types.String   `tfsdk:"desired_state"`
+	Status              types.String   `tfsdk:"status"`
+	DataCenterId        types.String   `tfsdk:"data_center_id"`
+	CreatedAt           types.String   `tfsdk:"created_at"`
+	StartedAt           types.String   `tfsdk:"started_at"`
+	Cost                types.Float64  `tfsdk:"cost"`
+	Locked              types.Bool     `tfsdk:"locked"`
+	CudaVersion         types.String   `tfsdk:"cuda_version"`
+	MemoryInGb          types.Float64  `tfsdk:"memory_in_gb"`
+	ClusterId           types.String   `tfsdk:"cluster_id"`
+	ClusterIp           types.String   `tfsdk:"cluster_ip"`
+	Runtime             types.Object   `tfsdk:"runtime"`
+	MachineId           types.String   `tfsdk:"machine_id"`
+	DockerEntrypoint    types.List     `tfsdk:"docker_entrypoint"`
+	DockerStartCmd      types.List     `tfsdk:"docker_start_cmd"`
+	VolumeEncrypted     types.Bool     `tfsdk:"volume_encrypted"`
+	WaitForReady        types.Bool     `tfsdk:"wait_for_ready"`
+	Timeouts            timeouts.Value `tfsdk:"timeouts"`
 }
 
 func (r *podResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_pod"
 }
 
-func (r *podResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+func (r *podResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "A Runpod pod, GPU or CPU, managed through the v2 REST API.",
 		Attributes: map[string]schema.Attribute{
@@ -507,6 +513,12 @@ func (r *podResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				DeprecationMessage: legacyShimDeprecation,
 				PlanModifiers:      []planmodifier.Bool{legacyShimUnknownBool()},
 			},
+			"wait_for_ready": waitForReadyAttribute("The wait runs after create and after an update that starts the pod through desired_state, " +
+				"and is skipped when desired_state is EXITED. Other updates are not waited for, " +
+				"because the API does not report whether a change restarts the container."),
+		},
+		Blocks: map[string]schema.Block{
+			"timeouts": timeouts.Block(ctx, timeouts.Opts{Create: true, Update: true}),
 		},
 	}
 }
@@ -580,11 +592,47 @@ func (r *podResource) Create(ctx context.Context, req resource.CreateRequest, re
 	// and the one the API is most likely to refuse, so the read-backs are
 	// filled and the state written before any of that is reported. Returning
 	// first would leave the pod running with nothing in state.
-	convergeDiags := r.convergeDesiredState(ctx, &plan)
+	startedAfter, convergeDiags := r.convergeDesiredState(ctx, &plan)
+	var waitDiags diag.Diagnostics
+	if !convergeDiags.HasError() && plan.DesiredState.ValueString() != string(sdktypes.PodStatusExited) {
+		waitDiags = r.waitForPod(ctx, &plan, false, startedAfter)
+	}
 	legacyDiags := r.readLegacyPodFields(ctx, &plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	resp.Diagnostics.Append(convergeDiags...)
+	resp.Diagnostics.Append(waitDiags...)
 	resp.Diagnostics.Append(legacyDiags...)
+}
+
+// waitForPod blocks until the container is up when wait_for_ready is set, then
+// re-reads the model from the pod it waited on, so runtime and ports are filled
+// in the same apply. desired_state stays as planned, as after convergeDesiredState.
+// startedAfter is the time just before a start call, or zero when none was made:
+// a restarted pod reports the previous container's runtime for a while.
+func (r *podResource) waitForPod(ctx context.Context, model *podResourceModel, update bool, startedAfter time.Time) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if !waitEnabled(model.WaitForReady) {
+		return diags
+	}
+	budget, budgetDiags := waitBudget(ctx, model.Timeouts, update)
+	diags.Append(budgetDiags...)
+	if diags.HasError() {
+		return diags
+	}
+
+	opts := []wait.Option{wait.WithTimeout(budget), waitProgress(ctx, "pod")}
+	if !startedAfter.IsZero() {
+		opts = append(opts, wait.StartedAfter(startedAfter))
+	}
+	pod, err := wait.Pod(ctx, r.client.Pods, model.Id.ValueString(), opts...)
+	if err != nil {
+		diags.Append(waitFailure("pod", err))
+		return diags
+	}
+	desiredState := model.DesiredState
+	diags.Append(flattenPod(ctx, pod, model)...)
+	model.DesiredState = desiredState
+	return diags
 }
 
 // readLegacyPodFields fills the deprecated GraphQL read-backs after the v2
@@ -615,11 +663,12 @@ func (r *podResource) readLegacyPodFields(ctx context.Context, model *podResourc
 
 // convergeDesiredState starts or stops the pod when desired_state is set and
 // the API-reported status disagrees; the model is re-flattened from the
-// action's pod response.
-func (r *podResource) convergeDesiredState(ctx context.Context, model *podResourceModel) diag.Diagnostics {
+// action's pod response. It returns the time just before a start call, or the
+// zero time when no start was issued.
+func (r *podResource) convergeDesiredState(ctx context.Context, model *podResourceModel) (time.Time, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	if model.DesiredState.IsNull() || model.DesiredState.IsUnknown() {
-		return diags
+		return time.Time{}, diags
 	}
 
 	action, needed := podActionForDesiredState(
@@ -627,24 +676,28 @@ func (r *podResource) convergeDesiredState(ctx context.Context, model *podResour
 		sdktypes.PodStatus(model.Status.ValueString()),
 	)
 	if !needed {
-		return diags
+		return time.Time{}, diags
 	}
 
+	var startedAfter time.Time
+	if action == sdktypes.PodActionStart {
+		startedAfter = time.Now()
+	}
 	apiResp, err := r.client.Pods.PodActionWithResponse(ctx, model.Id.ValueString(),
 		pods.PodActionJSONRequestBody{Action: action})
 	if err != nil {
 		diags.AddError("Pod state change failed", err.Error())
-		return diags
+		return startedAfter, diags
 	}
 	if apiResp.JSON200 == nil {
 		diags.AddError("Pod state change failed",
 			fmt.Sprintf("API returned status %d: %s", apiResp.HTTPResponse.StatusCode, boundedBody(apiResp.Body)))
-		return diags
+		return startedAfter, diags
 	}
 	desiredState := model.DesiredState
 	diags.Append(flattenPod(ctx, apiResp.JSON200, model)...)
 	model.DesiredState = desiredState
-	return diags
+	return startedAfter, diags
 }
 
 func (r *podResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -744,35 +797,99 @@ func (r *podResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	body.Env = env
 	plannedConfigured := !plan.Env.IsNull() && !plan.Env.IsUnknown()
 
-	apiResp, err := r.client.Pods.UpdatePodWithResponse(ctx, state.Id.ValueString(), body)
-	if err != nil {
-		resp.Diagnostics.AddError("Updating pod failed", err.Error())
-		return
-	}
-	if apiResp.JSON200 == nil {
-		resp.Diagnostics.AddError(
-			"Updating pod failed",
-			fmt.Sprintf("API returned status %d: %s", apiResp.HTTPResponse.StatusCode, boundedBody(apiResp.Body)),
-		)
-		return
-	}
+	if !podPatchChanged(plan, state) && plannedConfigured == priorConfigured {
+		// Only provider-side settings changed (wait_for_ready, timeouts) or a
+		// desired_state the action below applies. The PATCH re-sends the image,
+		// which restarts the container even with the same value, so it is not
+		// sent for an update that changes nothing it carries. The pod is read
+		// fresh: the status in state is as old as the last refresh, and the
+		// action below is chosen from it.
+		unchanged := state
+		unchanged.DesiredState = plan.DesiredState
+		unchanged.WaitForReady = plan.WaitForReady
+		unchanged.Timeouts = plan.Timeouts
+		apiResp, err := r.client.Pods.GetPodWithResponse(ctx, state.Id.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError("Reading pod failed", err.Error())
+			return
+		}
+		if apiResp.JSON200 == nil {
+			resp.Diagnostics.AddError(
+				"Reading pod failed",
+				fmt.Sprintf("API returned status %d: %s", apiResp.HTTPResponse.StatusCode, boundedBody(apiResp.Body)),
+			)
+			return
+		}
+		resp.Diagnostics.Append(flattenPod(ctx, apiResp.JSON200, &unchanged)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		unchanged.DesiredState = plan.DesiredState
+		plan = unchanged
+	} else {
+		apiResp, err := r.client.Pods.UpdatePodWithResponse(ctx, state.Id.ValueString(), body)
+		if err != nil {
+			resp.Diagnostics.AddError("Updating pod failed", err.Error())
+			return
+		}
+		if apiResp.JSON200 == nil {
+			resp.Diagnostics.AddError(
+				"Updating pod failed",
+				fmt.Sprintf("API returned status %d: %s", apiResp.HTTPResponse.StatusCode, boundedBody(apiResp.Body)),
+			)
+			return
+		}
 
-	resp.Diagnostics.Append(flattenPod(ctx, apiResp.JSON200, &plan)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-	if plannedConfigured != priorConfigured {
-		resp.Diagnostics.Append(setEnvConfigured(ctx, resp.Private, plannedConfigured)...)
+		resp.Diagnostics.Append(flattenPod(ctx, apiResp.JSON200, &plan)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if plannedConfigured != priorConfigured {
+			resp.Diagnostics.Append(setEnvConfigured(ctx, resp.Private, plannedConfigured)...)
+		}
 	}
 	// As on Create: the v2 update has already changed the pod, so the state is
 	// written before a refused state change or a failed legacy read is
 	// reported. Returning first would leave state describing the env, ports
 	// and disk the pod had before this apply.
-	convergeDiags := r.convergeDesiredState(ctx, &plan)
+	startedAfter, convergeDiags := r.convergeDesiredState(ctx, &plan)
+	var waitDiags diag.Diagnostics
+	if !convergeDiags.HasError() && !startedAfter.IsZero() {
+		waitDiags = r.waitForPod(ctx, &plan, true, startedAfter)
+	}
 	legacyDiags := r.readLegacyPodFields(ctx, &plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	resp.Diagnostics.Append(convergeDiags...)
+	resp.Diagnostics.Append(waitDiags...)
 	resp.Diagnostics.Append(legacyDiags...)
+}
+
+// podPatchChanged reports whether the plan changes anything Update sends in the
+// PATCH. Attributes the plan leaves null or unknown are not sent, so they do
+// not count.
+func podPatchChanged(plan, state podResourceModel) bool {
+	for _, pair := range [][2]attr.Value{
+		{plan.Name, state.Name},
+		{plan.Image, state.Image},
+		{plan.Args, state.Args},
+		{plan.GlobalNetworking, state.GlobalNetworking},
+		{plan.Registry, state.Registry},
+		{plan.Disk, state.Disk},
+		{plan.Ports, state.Ports},
+		{plan.Env, state.Env},
+		{plan.PersistentVolume, state.PersistentVolume},
+		{plan.NetworkVolumes, state.NetworkVolumes},
+		{plan.GlobalVolumes, state.GlobalVolumes},
+	} {
+		planned := pair[0]
+		if planned.IsNull() || planned.IsUnknown() {
+			continue
+		}
+		if !planned.Equal(pair[1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // envForUpdate returns the env an update sends, or nil to leave the pod's env

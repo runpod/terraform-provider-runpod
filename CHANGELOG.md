@@ -12,6 +12,10 @@ nothing about 1.x changes.
 Upgrade to 2.0.0, which makes no REST v1 call, with the
 [migration guide](https://registry.terraform.io/providers/runpod/runpod/latest/docs/guides/migrating-from-1-x).
 
+## Unreleased
+
+- `runpod_pod` and `runpod_serverless_endpoint` take an optional `wait_for_ready` argument and a `timeouts` block (`create`, `update`). With `wait_for_ready = true` an apply returns once the container is up instead of when the API accepts the change, and the pod's `runtime` is filled in the same apply. A pod waits after create and after `desired_state` starts it; an endpoint waits for `workers_min` workers on its current configuration after create, and after an update that rolls its workers or raises `workers_min`. A failed wait on create leaves the resource tainted. The default is no wait, so existing configurations plan no change.
+
 ## 2.0.0 (2026-10-28; release candidates 2.0.0-rc.1 on 2026-10-13, 2.0.0-rc.2 on 2026-10-14, 2.0.0-rc.3 on 2026-10-19, 2.0.0-rc.4 on 2026-10-27)
 
 A rebuild of the provider on the Runpod REST v2 API and the generated Go SDK.

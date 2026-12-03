@@ -38,5 +38,6 @@ provider "runpod" {} # reads RUNPOD_API_KEY
 
 The 1.x provider (1.0.x tags) was built from the Go module at the repository root. It is no longer
 maintained and gets no further releases.
-Root `*.md` files other than README.md and CHANGELOG.md describe the 1.x provider, refer to a 1.x
-`examples/` directory that is no longer in the tree, and do not work with 2.x.
+Root `*.md` files other than README.md, CHANGELOG.md, SECURITY.md and CONTRIBUTING.md describe the
+1.x provider, refer to a 1.x `examples/` directory that is no longer in the tree, and do not work
+with 2.x.

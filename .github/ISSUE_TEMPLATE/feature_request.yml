@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest a change to the Runpod Terraform provider
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The provider covers the Runpod REST v2 API. A resource or attribute that the API itself does not
+        support is a change to the API rather than to this repository, and we will route it from here.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to manage with Terraform, and what makes it hard or impossible today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The resource, data source or attribute you have in mind. A sketch of the configuration is welcome.
+      render: hcl
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Workarounds you are using now, and why they fall short.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
 	"github.com/hashicorp/terraform-plugin-framework-validators/float64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -23,6 +24,7 @@ import (
 	"github.com/runpod/go-sdk/v2/legacy" //nolint:staticcheck // deprecated on purpose: the shim client goes when REST v2 carries these fields
 	"github.com/runpod/go-sdk/v2/lib/serverless"
 	sdktypes "github.com/runpod/go-sdk/v2/lib/types"
+	"github.com/runpod/go-sdk/v2/wait"
 )
 
 var (
@@ -78,47 +80,49 @@ type serverlessEndpointResource struct {
 }
 
 type serverlessEndpointResourceModel struct {
-	Id                  types.String  `tfsdk:"id"`
-	Name                types.String  `tfsdk:"name"`
-	Image               types.String  `tfsdk:"image"`
-	TemplateId          types.String  `tfsdk:"template_id"`
-	EndpointType        types.String  `tfsdk:"endpoint_type"`
-	GpuPools            types.List    `tfsdk:"gpu_pools"`
-	GpuCount            types.Int64   `tfsdk:"gpu_count"`
-	ExcludedTypes       types.List    `tfsdk:"excluded_types"`
-	AllowedCudaVersions types.List    `tfsdk:"allowed_cuda_versions"`
-	MinCudaVersion      types.String  `tfsdk:"min_cuda_version"`
-	Cpu                 types.List    `tfsdk:"cpu"`
-	Flashboot           types.String  `tfsdk:"flashboot"`
-	ScalingType         types.String  `tfsdk:"scaling_type"`
-	ScalingValue        types.Float64 `tfsdk:"scaling_value"`
-	WorkersMin          types.Int64   `tfsdk:"workers_min"`
-	WorkersMax          types.Int64   `tfsdk:"workers_max"`
-	IdleTimeout         types.Int64   `tfsdk:"idle_timeout"`
-	Disk                types.Int64   `tfsdk:"disk"`
-	Env                 types.Map     `tfsdk:"env"`
-	Timeout             types.Int64   `tfsdk:"timeout"`
-	Registry            types.String  `tfsdk:"registry"`
-	DataCenterIds       types.List    `tfsdk:"data_center_ids"`
-	NetworkVolumes      types.List    `tfsdk:"network_volumes"`
-	GlobalVolumes       types.List    `tfsdk:"global_volumes"`
-	Ports               types.List    `tfsdk:"ports"`
-	RequestUrls         types.Object  `tfsdk:"request_urls"`
-	CreatedAt           types.String  `tfsdk:"created_at"`
-	ComputeType         types.String  `tfsdk:"compute_type"`
-	GpuTypePriority     types.String  `tfsdk:"gpu_type_priority"`
-	CpuFlavorPriority   types.String  `tfsdk:"cpu_flavor_priority"`
-	TemplateVersion     types.Int64   `tfsdk:"template_version"`
-	Users               types.List    `tfsdk:"users"`
-	Version             types.Int64   `tfsdk:"version"`
-	Workers             types.List    `tfsdk:"workers"`
+	Id                  types.String   `tfsdk:"id"`
+	Name                types.String   `tfsdk:"name"`
+	Image               types.String   `tfsdk:"image"`
+	TemplateId          types.String   `tfsdk:"template_id"`
+	EndpointType        types.String   `tfsdk:"endpoint_type"`
+	GpuPools            types.List     `tfsdk:"gpu_pools"`
+	GpuCount            types.Int64    `tfsdk:"gpu_count"`
+	ExcludedTypes       types.List     `tfsdk:"excluded_types"`
+	AllowedCudaVersions types.List     `tfsdk:"allowed_cuda_versions"`
+	MinCudaVersion      types.String   `tfsdk:"min_cuda_version"`
+	Cpu                 types.List     `tfsdk:"cpu"`
+	Flashboot           types.String   `tfsdk:"flashboot"`
+	ScalingType         types.String   `tfsdk:"scaling_type"`
+	ScalingValue        types.Float64  `tfsdk:"scaling_value"`
+	WorkersMin          types.Int64    `tfsdk:"workers_min"`
+	WorkersMax          types.Int64    `tfsdk:"workers_max"`
+	IdleTimeout         types.Int64    `tfsdk:"idle_timeout"`
+	Disk                types.Int64    `tfsdk:"disk"`
+	Env                 types.Map      `tfsdk:"env"`
+	Timeout             types.Int64    `tfsdk:"timeout"`
+	Registry            types.String   `tfsdk:"registry"`
+	DataCenterIds       types.List     `tfsdk:"data_center_ids"`
+	NetworkVolumes      types.List     `tfsdk:"network_volumes"`
+	GlobalVolumes       types.List     `tfsdk:"global_volumes"`
+	Ports               types.List     `tfsdk:"ports"`
+	RequestUrls         types.Object   `tfsdk:"request_urls"`
+	CreatedAt           types.String   `tfsdk:"created_at"`
+	ComputeType         types.String   `tfsdk:"compute_type"`
+	GpuTypePriority     types.String   `tfsdk:"gpu_type_priority"`
+	CpuFlavorPriority   types.String   `tfsdk:"cpu_flavor_priority"`
+	TemplateVersion     types.Int64    `tfsdk:"template_version"`
+	Users               types.List     `tfsdk:"users"`
+	Version             types.Int64    `tfsdk:"version"`
+	Workers             types.List     `tfsdk:"workers"`
+	WaitForReady        types.Bool     `tfsdk:"wait_for_ready"`
+	Timeouts            timeouts.Value `tfsdk:"timeouts"`
 }
 
 func (r *serverlessEndpointResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_serverless_endpoint"
 }
 
-func (r *serverlessEndpointResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+func (r *serverlessEndpointResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "A Serverless endpoint with autoscaled workers.",
 		Attributes: map[string]schema.Attribute{
@@ -462,6 +466,13 @@ func (r *serverlessEndpointResource) Schema(_ context.Context, _ resource.Schema
 					},
 				},
 			},
+			"wait_for_ready": waitForReadyAttribute("The wait counts workers that are running on the endpoint's current configuration, " +
+				"and needs workers_min of them; with workers_min = 0 it ends once the endpoint can be read. " +
+				"An update waits only when it rolls the workers (the endpoint's configuration version increases) or raises workers_min; when the version is unknown, only a workers_min increase waits. " +
+				"A worker counts once its container runs; the wait cannot tell whether the handler inside serves requests."),
+		},
+		Blocks: map[string]schema.Block{
+			"timeouts": timeouts.Block(ctx, timeouts.Opts{Create: true, Update: true}),
 		},
 	}
 }
@@ -511,11 +522,15 @@ func (r *serverlessEndpointResource) ValidateConfig(ctx context.Context, req res
 // two priorities are not touched: nothing reads them back, so they keep the
 // value the configuration set.
 func (r *serverlessEndpointResource) readLegacyEndpointFields(ctx context.Context, model *serverlessEndpointResourceModel) diag.Diagnostics {
-	var diags diag.Diagnostics
+	workers, owner := r.readLegacyEndpointFieldsSplit(ctx, model)
+	return append(workers, owner...)
+}
+
+// readLegacyEndpointFieldsSplit is readLegacyEndpointFields with the workers
+// read's diagnostics apart from the owner read's.
+func (r *serverlessEndpointResource) readLegacyEndpointFieldsSplit(ctx context.Context, model *serverlessEndpointResourceModel) (workers, owner diag.Diagnostics) {
 	model.TemplateVersion = types.Int64Null()
-	diags.Append(r.readLegacyEndpointWorkers(ctx, model)...)
-	diags.Append(r.readLegacyEndpointOwner(ctx, model)...)
-	return diags
+	return r.readLegacyEndpointWorkers(ctx, model), r.readLegacyEndpointOwner(ctx, model)
 }
 
 // readLegacyEndpointWorkers fills workers and version from
@@ -603,9 +618,37 @@ func (r *serverlessEndpointResource) Create(ctx context.Context, req resource.Cr
 	// The endpoint exists from here on, so its state is written whatever the
 	// deprecated reads report: returning first would leave it running in the
 	// account with nothing in state.
+	waitDiags := r.waitForEndpoint(ctx, &plan, false)
 	legacyDiags := r.readLegacyEndpointFields(ctx, &plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	resp.Diagnostics.Append(waitDiags...)
 	resp.Diagnostics.Append(legacyDiags...)
+}
+
+// waitForEndpoint blocks until workers_min workers run the endpoint's current
+// configuration, when wait_for_ready is set.
+func (r *serverlessEndpointResource) waitForEndpoint(ctx context.Context, model *serverlessEndpointResourceModel, update bool) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if !waitEnabled(model.WaitForReady) {
+		return diags
+	}
+	budget, budgetDiags := waitBudget(ctx, model.Timeouts, update)
+	diags.Append(budgetDiags...)
+	if diags.HasError() {
+		return diags
+	}
+
+	minWorkers := 0
+	if !model.WorkersMin.IsNull() && !model.WorkersMin.IsUnknown() {
+		minWorkers = int(model.WorkersMin.ValueInt64())
+	}
+	list, err := wait.Endpoint(ctx, r.client.Serverless, model.Id.ValueString(), minWorkers, wait.WithTimeout(budget), waitProgress(ctx, "endpoint"))
+	if err != nil {
+		diags.Append(waitFailure("endpoint", err))
+		return diags
+	}
+	diags.Append(flattenLegacyEndpointWorkers(ctx, list, model)...)
+	return diags
 }
 
 func (r *serverlessEndpointResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -798,9 +841,37 @@ func (r *serverlessEndpointResource) Update(ctx context.Context, req resource.Up
 	// As on Create: the v2 update has already landed, so the state is written
 	// whatever the deprecated reads report. Returning first would leave state
 	// describing the endpoint as it was before this apply.
-	legacyDiags := r.readLegacyEndpointFields(ctx, &plan)
+	workersDiags, ownerDiags := r.readLegacyEndpointFieldsSplit(ctx, &plan)
+	// The workers read above also carries the configuration version, so an
+	// update that rolled the workers shows as a version past the one in state.
+	var waitDiags diag.Diagnostics
+	if waitEnabled(plan.WaitForReady) && updateRollsWorkers(state, plan) {
+		waitDiags = r.waitForEndpoint(ctx, &plan, true)
+		if !waitDiags.HasError() {
+			// The wait filled workers and version in, so a failed read before
+			// it is no longer true of the state.
+			workersDiags = nil
+		}
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
-	resp.Diagnostics.Append(legacyDiags...)
+	resp.Diagnostics.Append(waitDiags...)
+	resp.Diagnostics.Append(workersDiags...)
+	resp.Diagnostics.Append(ownerDiags...)
+}
+
+// updateRollsWorkers reports whether an applied update leaves workers to wait
+// for: workers_min went up, or the configuration version moved. Any other
+// change leaves the running workers valid, and a wait on them would fail an
+// unrelated edit while the endpoint is unhealthy. A version that is not known
+// on either side cannot show a rollout, so only workers_min decides then.
+func updateRollsWorkers(state, plan serverlessEndpointResourceModel) bool {
+	if plan.WorkersMin.ValueInt64() > state.WorkersMin.ValueInt64() {
+		return true
+	}
+	if state.Version.IsNull() || plan.Version.IsNull() {
+		return false
+	}
+	return plan.Version.ValueInt64() > state.Version.ValueInt64()
 }
 
 func (r *serverlessEndpointResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -137,7 +137,9 @@ the Guides section documents each one.
 - `start_jupyter` (Boolean) Create-time flag telling the provisioner to start JupyterLab by injecting a generated JUPYTER_PASSWORD variable. Needs an image that honors the convention (the Runpod official images do) and "8888/http" in ports. The API never returns it and cannot change it, so changing it replaces the pod.
 - `start_ssh` (Boolean) Create-time flag telling the provisioner to set up SSH access by injecting a PUBLIC_KEY variable carrying the account's registered SSH keys. Needs keys registered on the account, and an image that honors the convention (the Runpod official images do); the ssh.direct form also needs "22/tcp" in ports. The API never returns it and cannot change it, so changing it replaces the pod.
 - `template_id` (String) Pod template to base the pod on, resolved at create time into the same container settings this resource sets directly (image, args, disk, ports, env, registry, persistent volume, SSH/Jupyter flags, CUDA versions); explicit attributes win, except env, which is merged per key with the pod's values winning. Must not be a serverless template. Changing it replaces the pod. The API does not link the created pod back to the template, so a pod created this way reports no template.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `vcpu_count` (Number) Number of vCPUs for a CPU pod. Must be valid for the chosen cpu_type_id and a power of two. Changing it replaces the pod.
+- `wait_for_ready` (Boolean) Wait until the container is up before the apply finishes, instead of when the API accepts the change. Null and false both skip the wait. The wait is bounded by the `timeouts` block (10 minutes by default). If it fails on create, the resource is saved in state but tainted, so the next apply replaces it; if it fails on update, the change is saved and the apply reports the error. The wait runs after create and after an update that starts the pod through desired_state, and is skipped when desired_state is EXITED. Other updates are not waited for, because the API does not report whether a change restarts the container.
 
 ### Read-Only
 
@@ -186,6 +188,15 @@ Required:
 
 - `path` (String) Mount path inside the container, e.g. "/workspace".
 - `size` (Number) Persistent storage in GB, 10 or more.
+
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String) A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as "30s" or "2h45m". Valid time units are "s" (seconds), "m" (minutes), "h" (hours).
+- `update` (String) A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as "30s" or "2h45m". Valid time units are "s" (seconds), "m" (minutes), "h" (hours).
 
 
 <a id="nestedatt--runtime"></a>

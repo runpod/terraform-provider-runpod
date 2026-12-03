@@ -5,8 +5,8 @@ published to the registry as [`runpod/runpod`](https://registry.terraform.io/pro
 
 Active development is the 2.x provider in [`v2/`](v2/), built on the
 [Runpod REST v2 API](https://api.runpod.io/v2/docs). The 1.x module at the repository root is frozen,
-built on the retired REST v1 API, and takes no changes beyond security-critical ones. Run every task
-below from `v2/`.
+built on the retired REST v1 API, and takes no further changes or releases of any kind. Run every
+task below from `v2/`.
 
 ## Reporting bugs and suggesting enhancements
 
@@ -43,7 +43,8 @@ Terraform install from that mirror, so the modules in `v2/modules/` run against 
 
    `task validate-tf` is what catches the structural mistakes: `terraform fmt` and `validate` over
    `modules/` and `tests/`, the coverage check that fails when a registered resource is used by no
-   module, the docs freshness check, and the check that every module has a guide template.
+   module, the module README check, and the check that every module has a guide template. The
+   registry docs under `docs/` are a separate CI step, see 4.
 
 4. Regenerate the documentation when you touch a schema:
 

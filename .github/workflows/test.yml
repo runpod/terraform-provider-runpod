@@ -124,8 +124,9 @@ jobs:
 
       # Validates the test root and all fifteen modules, checks terraform fmt,
       # the type-coverage gate (scripts/module_coverage.py, which uses the
-      # python3 that ships on ubuntu-latest), the generated module READMEs and
-      # the guide templates.
+      # python3 that ships on ubuntu-latest), the generated module READMEs, the
+      # guide templates and the wording of every page an agent is sent to
+      # (scripts/agent_wording.py).
       - name: Validate modules
         run: task validate-tf
 

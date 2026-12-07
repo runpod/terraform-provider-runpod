@@ -7,7 +7,7 @@ require (
 	github.com/hashicorp/terraform-plugin-framework-validators v0.19.0
 	github.com/hashicorp/terraform-plugin-go v0.31.0
 	github.com/oapi-codegen/nullable v1.1.0
-	github.com/runpod/go-sdk/v2 v2.4.0
+	github.com/runpod/go-sdk/v2 v2.5.0
 )
 
 require (

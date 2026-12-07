@@ -191,6 +191,14 @@ tasks:
           fi
         done
         echo "every module has a guide template"
+      - task: agent-wording
+
+  agent-wording:
+    desc: Fail if text written for an AI agent tells it to keep something from its user (offline)
+    cmds:
+      # Every page an agent is sent to: the registry pages, the templates they
+      # render from and the module READMEs the guides point to.
+      - python3 scripts/agent_wording.py templates/*.md.tmpl templates/guides/*.md.tmpl ../docs/*.md ../docs/*/*.md modules/README.md modules/*/README.md
 
   docs:
     desc: Generate registry docs into the repository-root docs/ and the terraform-docs tables into the module READMEs

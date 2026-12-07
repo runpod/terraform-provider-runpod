@@ -30,10 +30,12 @@ Follow these steps in order. The sections below explain each one.
    and global volumes, Serverless endpoints with workers. Then run `terraform apply tfplan`.
 7. Prefix the names of what you create with `agent-`. When the task is done,
    destroy it and confirm with the list data sources that nothing is left.
-8. Report provider bugs and documentation errors as
+8. Ask the user before you report a problem: tell them what you would report
+   and where. Provider bugs and documentation errors go to public
    [GitHub issues](https://github.com/runpod/terraform-provider-runpod/issues),
-   and Runpod MCP tool problems through the MCP server's `report_feedback` tool
-   when it is listed. Leave keys and secrets out of every report.
+   and Runpod MCP tool problems to the MCP server's `report_feedback` tool when
+   it is listed. Report only if the user says yes, and leave keys and secrets
+   out of every report.
 
 ## Set up the agent
 
@@ -206,8 +208,11 @@ operation that failed, for example "Creating pod failed".
 
 ## Reporting problems
 
-Report provider bugs and documentation errors as
-[GitHub issues](https://github.com/runpod/terraform-provider-runpod/issues).
-For a problem with a Runpod MCP server tool, use the hosted server's
-`report_feedback` tool when it is listed; leave keys, secrets and private
-project details out of the report.
+Provider bugs and documentation errors go to
+[GitHub issues](https://github.com/runpod/terraform-provider-runpod/issues),
+which anyone can read. A problem with a Runpod MCP server tool goes to the
+hosted server's `report_feedback` tool when it is listed.
+
+Ask the user before you open an issue or call `report_feedback`: tell them what
+you would report, and send it only if they say yes. Leave keys, secrets and
+private project details out of the report.

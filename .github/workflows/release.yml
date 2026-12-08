@@ -40,10 +40,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   gate:
     name: Gate
@@ -118,7 +114,13 @@ jobs:
           if git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; then
             new_tag=false
             if [ "$(git rev-list -n1 "${tag}")" != "$(git rev-parse HEAD)" ]; then
-              echo "${tag} is already tagged elsewhere, nothing to release" >> "$GITHUB_STEP_SUMMARY"
+              # Ordinary merges land here. A person who came to finish a release
+              # is told the one ref that still resolves to it.
+              if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+                echo "${tag} is tagged on an older commit; run this again with ${tag} as the ref" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "${tag} is already tagged elsewhere, nothing to release" >> "$GITHUB_STEP_SUMMARY"
+              fi
               echo "release=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -162,6 +164,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Per tag, and on the build rather than the workflow: a group that also held
+    # the gate would let the next merge queue behind a pending release run and
+    # cancel it, and two different versions have no reason to wait for each other.
+    concurrency:
+      group: release-${{ needs.gate.outputs.tag }}
+      cancel-in-progress: false
     env:
       TAG: ${{ needs.gate.outputs.tag }}
     steps:

@@ -93,8 +93,9 @@ the published assets follow from it. Maintainers only.
 
 [release.yml](.github/workflows/release.yml) does the rest. A merge that leaves `RELEASE` on an
 already tagged version releases nothing, so an ordinary pull request cannot trigger a release. One
-that stopped halfway is finished from Actions → release → Run workflow; the registry ingests a
-version once, so a mistake needs the next version rather than a retag.
+that stopped halfway is finished from Actions → release → Run workflow with the release's tag as the
+ref, which once anything else has merged is the only ref that still resolves to it. The registry
+ingests a version once, so a mistake needs the next version rather than a retag.
 
 ## Getting help
 

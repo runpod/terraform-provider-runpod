@@ -59,6 +59,7 @@ Terraform install from that mirror, so the modules in `v2/modules/` run against 
    lane, golangci-lint on 2.x, the 2.x unit tests with `-race`, and the Terraform validation gates.
 
 [CHANGELOG.md](CHANGELOG.md) is written by hand at release time, so a pull request does not add one.
+Describe what changed in the pull request instead; the release commit turns that into the entry.
 
 ## Testing
 
@@ -77,6 +78,23 @@ Pod bills per hour while it runs and a network volume bills for allocated storag
 share. `task lint` runs the pinned version, so local findings and CI findings match. Every schema
 attribute needs a description: the unit tests fail without one, and the registry docs are generated
 from them.
+
+## Releasing
+
+A release is a merge to `main` that moves `RELEASE` in [v2/Taskfile.yml](v2/Taskfile.yml); the tag and
+the published assets follow from it. Maintainers only.
+
+1. Add the release's section to [CHANGELOG.md](CHANGELOG.md), headed `## <version> (<date>)`: what
+   changed, what breaks, and whether a configuration from the previous version still plans unchanged.
+2. Set `RELEASE:` in `v2/Taskfile.yml` to the same version.
+3. Run `task docs` and commit the result. The module refs, the provider pins and the registry docs all
+   carry the version, and CI fails when regenerating produces a diff.
+4. Open a pull request with those changes and merge it once `test` is green.
+
+[release.yml](.github/workflows/release.yml) does the rest. A merge that leaves `RELEASE` on an
+already tagged version releases nothing, so an ordinary pull request cannot trigger a release. One
+that stopped halfway is finished from Actions → release → Run workflow; the registry ingests a
+version once, so a mistake needs the next version rather than a retag.
 
 ## Getting help
 

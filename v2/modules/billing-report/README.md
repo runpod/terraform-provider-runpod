@@ -26,7 +26,7 @@ Build and run it with the shared flow in [../README.md](../README.md).
 
 ```hcl
 module "billing_report" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/billing-report?ref=v2.0.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/billing-report?ref=v2.1.0"
 
   bucket_size = "day"
   last_n      = 7
@@ -39,13 +39,13 @@ module "billing_report" {
 | Name | Version |
 | ---- | ------- |
 | terraform | >= 1.6 |
-| runpod | ~> 2.0 |
+| runpod | ~> 2.1 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| runpod | ~> 2.0 |
+| runpod | ~> 2.1 |
 
 ## Resources
 

@@ -59,7 +59,7 @@ terraform {
   required_providers {
     runpod = {
       source  = "runpod/runpod"
-      version = "~> 2.0"
+      version = "~> 2.1"
     }
   }
 }
@@ -105,7 +105,7 @@ validates, but it is deprecated and ignored, and `RUNPOD_REST_V1_URL` is not rea
      required_providers {
        runpod = {
          source  = "runpod/runpod"
-         version = "~> 2.0"
+         version = "~> 2.1"
        }
      }
    }

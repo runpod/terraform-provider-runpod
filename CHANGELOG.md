@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 (2026-12-08)
+
+Rolls up everything merged since 2.0.0. The configuration surface is unchanged:
+a 2.0.0 configuration plans unchanged against this release, and `~> 2.0` keeps
+selecting it.
+
+- Builds on `github.com/runpod/go-sdk/v2` v2.5.0, up from v2.1.0. Pod mount
+  updates follow the `UpdatePodMounts` patch shape the SDK introduced in v2.2.0,
+  which sends the volumes to change rather than the pod's whole mount set. The
+  behaviour is the same: a mount dropped from the configuration is still kept.
+
 ## 1.x end of life
 
 The 1.x provider (1.0.x) is built on the Runpod REST v1 API, which Runpod

@@ -1,10 +1,24 @@
-# Publishes provider release assets when a version tag is pushed.
+# Cuts the release tag and publishes the provider release assets.
+#
+# A release is a merge to main that moves RELEASE in v2/Taskfile.yml. Once test
+# passes on that commit, `gate` below reads the version from there and `release`
+# tags the commit and builds it. A tag pushed by hand still works and takes the
+# same path from the docs checks on.
+#
+# The tag is pushed from inside the release job rather than by a separate
+# tagging workflow: a tag pushed with GITHUB_TOKEN raises no push event, so the
+# build would never start. Everything a release needs therefore happens in one
+# run.
 #
 # The repository carries two provider code lines: 1.x at the root and 2.x in v2/.
 # A tag beginning with v1. builds the root module with .goreleaser.yml; a tag
 # beginning with v2. builds the v2/ module with .goreleaser.v2.yml. Selecting the
-# config from the pushed tag keeps 1.0.x patch releases working unchanged and does
-# not depend on which ref GitHub loads the workflow file from.
+# config from the tag keeps 1.0.x patch releases working unchanged and does not
+# depend on which ref GitHub loads the workflow file from. Only the 2.x line is
+# released from main: RELEASE names a 2.x version, and 1.x is frozen.
+#
+# A published version cannot be withdrawn: the registry ingests it once and a
+# mistake needs the next version. Hence the checks in `gate`.
 #
 # Signing uses the GPG_PRIVATE_KEY and PASSPHRASE repository secrets. The matching
 # public key must be registered as a signing key on the runpod registry namespace,
@@ -15,18 +29,146 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+    branches: [main]
+  # Finishes a release whose tag or assets did not land. A commit that has not
+  # been through test cannot be tagged this way; re-run test on it first.
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  goreleaser:
-    runs-on: ubuntu-latest
+  gate:
+    name: Gate
+    # A fork's pull request branch can be called main too, and its test run
+    # reaches this handler with write access to our repository. Only our own
+    # pushes may be released; Run workflow is a person, gated by the ancestor
+    # and test-run checks below.
+    if: >-
+      github.event_name != 'workflow_run'
+      || (github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+    # Not ubuntu-latest: the organization's IP allow list refuses GitHub API
+    # calls from the shared runners, and this job asks about the test run.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the test run this asks about below
+    outputs:
+      release: ${{ steps.read.outputs.release }}
+      tag: ${{ steps.read.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+          fetch-depth: 0
+
+      - name: Read the version and decide
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # A tag someone pushed is the whole instruction: it exists, it names
+          # the version, and its code line is read from it further down.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "building the pushed tag ${GITHUB_REF_NAME}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          version=$(sed -n 's/^  RELEASE: *\(.*\)$/\1/p' v2/Taskfile.yml)
+          if [ -z "$version" ]; then
+            echo "::error::v2/Taskfile.yml has no RELEASE line"
+            exit 1
+          fi
+          tag="v${version}"
+
+          # 1.x is frozen and its tags are pushed by hand, so a RELEASE that is
+          # not 2.x means the file was edited wrong rather than released.
+          case "$version" in
+            2.*) ;;
+            *) echo "::error::RELEASE is ${version}; only the 2.x line releases from main"; exit 1 ;;
+          esac
+
+          # Run workflow starts from any ref, and a fork branch can carry any
+          # name: only a commit that is on main may be tagged.
+          git fetch -q origin main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::$(git rev-parse --short HEAD) is not on main"
+            exit 1
+          fi
+
+          # A tag that exists is either an older release, which is what every
+          # ordinary merge sees, or this commit with its assets still missing.
+          plan="tagging and releasing ${tag}"
+          new_tag=true
+          if git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; then
+            new_tag=false
+            if [ "$(git rev-list -n1 "${tag}")" != "$(git rev-parse HEAD)" ]; then
+              echo "${tag} is already tagged elsewhere, nothing to release" >> "$GITHUB_STEP_SUMMARY"
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # The automatic run stops here; Run workflow is a person who came to
+            # finish a release whose build failed after the tag was pushed.
+            if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+              echo "${tag} is already tagged on this commit, nothing to release" >> "$GITHUB_STEP_SUMMARY"
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            plan="${tag} is tagged on this commit; building it again"
+          fi
+
+          # Run workflow skips the test run that gates the automatic path, and
+          # the tag it would push cannot be withdrawn. Finishing an existing tag
+          # is left alone: test passed on that commit when the tag was created.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$new_tag" = true ]; then
+            sha=$(git rev-parse HEAD)
+            if [ -z "$(gh run list --workflow test.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[].databaseId')" ]; then
+              echo "::error::no successful test run on $(git rev-parse --short HEAD); run test on it first"
+              exit 1
+            fi
+          fi
+
+          # The release body links to this section, so a version without one is
+          # a half-finished release commit rather than something to publish.
+          # Headings carry the bare version: the v belongs to the git tag alone.
+          if ! grep -q "^## ${version}" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## ${version}' section"
+            exit 1
+          fi
+
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "$plan" >> "$GITHUB_STEP_SUMMARY"
+
+  goreleaser:
+    name: Release
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.gate.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
           # goreleaser needs the full history to resolve the previous tag.
           fetch-depth: 0
 
@@ -34,7 +176,7 @@ jobs:
         id: line
         run: |
           set -euo pipefail
-          case "${GITHUB_REF_NAME}" in
+          case "${TAG}" in
             v1.*)
               echo "config=.goreleaser.yml" >> "$GITHUB_OUTPUT"
               echo "gomod=go.mod" >> "$GITHUB_OUTPUT"
@@ -46,7 +188,7 @@ jobs:
               echo "docs=docs" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "::error::${GITHUB_REF_NAME} is not a v1 or v2 release tag"
+              echo "::error::${TAG} is not a v1 or v2 release tag"
               exit 1
               ;;
           esac
@@ -64,14 +206,31 @@ jobs:
           test -d docs/data-sources
           echo "docs/ present: $(find docs -name '*.md' | wc -l) pages"
 
+      # Tautological on the path from main, where the tag is read from this very
+      # line, and the point of the step for a tag someone pushed by hand.
       - name: Check the docs point at this tag
         if: steps.line.outputs.docs != ''
         run: |
           set -euo pipefail
-          if ! grep -qxF "  RELEASE: ${GITHUB_REF_NAME#v}" v2/Taskfile.yml; then
-            echo "::error::v2/Taskfile.yml has '$(grep -E '^  RELEASE:' v2/Taskfile.yml | sed 's/^ *//')' but the tag is ${GITHUB_REF_NAME}"
+          if ! grep -qxF "  RELEASE: ${TAG#v}" v2/Taskfile.yml; then
+            echo "::error::v2/Taskfile.yml has '$(grep -E '^  RELEASE:' v2/Taskfile.yml | sed 's/^ *//')' but the tag is ${TAG}"
             exit 1
           fi
+
+      # Last thing before the build, so a commit that fails the checks above is
+      # not tagged for a version that can never be published again. No-op on a
+      # tag that was pushed by hand.
+      - name: Tag
+        run: |
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null; then
+            echo "${TAG} is already tagged"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "${TAG}" -m "${TAG}"
+          git push origin "${TAG}"
 
       - name: Set up Go
         uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0

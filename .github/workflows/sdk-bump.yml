@@ -186,13 +186,15 @@ jobs:
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gh workflow run test.yml --ref "$BRANCH"
           # A minute of looking. A link not found costs the reviewer one click in
-          # the Actions tab; failing here would disown a run that is already going.
+          # the Actions tab; failing here would disown a run that is already going,
+          # so the lookup swallows its own errors and only the dispatch can fail
+          # this step.
           url=""
           for _ in $(seq 12); do
             sleep 5
             url=$(gh run list --workflow test.yml --branch "$BRANCH" --event workflow_dispatch \
                   --limit 10 --json createdAt,url \
-                  --jq "[.[] | select(.createdAt >= \"$since\")] | .[0].url // empty")
+                  --jq "[.[] | select(.createdAt >= \"$since\")] | .[0].url // empty" || true)
             [ -z "$url" ] || break
           done
           if [ -z "$url" ]; then

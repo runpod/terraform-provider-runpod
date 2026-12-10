@@ -29,7 +29,7 @@ workers listing; `compute_type` is derived from what REST v2 reports.
 
 ```hcl
 module "serverless_endpoint_cpu" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/serverless-endpoint-cpu?ref=v2.0.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/serverless-endpoint-cpu?ref=v2.1.0"
 
   name = "api"
   cpu = [{
@@ -80,4 +80,4 @@ resource "runpod_serverless_endpoint" "this" {
 ```
 
 Inputs and outputs are documented in the
-[module README](https://github.com/runpod/terraform-provider-runpod/blob/v2.0.0/v2/modules/serverless-endpoint-cpu/README.md).
+[module README](https://github.com/runpod/terraform-provider-runpod/blob/v2.1.0/v2/modules/serverless-endpoint-cpu/README.md).

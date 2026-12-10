@@ -52,7 +52,7 @@ from what REST v2 reports.
 
 ```hcl
 module "serverless_endpoint" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/serverless-endpoint?ref=v2.0.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/serverless-endpoint?ref=v2.1.0"
 
   name        = "inference"
   gpu_pools   = ["ADA_24"]
@@ -137,4 +137,4 @@ data "runpod_serverless_endpoints" "all" {
 ```
 
 Inputs and outputs are documented in the
-[module README](https://github.com/runpod/terraform-provider-runpod/blob/v2.0.0/v2/modules/serverless-endpoint/README.md).
+[module README](https://github.com/runpod/terraform-provider-runpod/blob/v2.1.0/v2/modules/serverless-endpoint/README.md).

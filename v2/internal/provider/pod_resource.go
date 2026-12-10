@@ -758,7 +758,10 @@ func (r *podResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	// template_id is create-only for this resource (changing it replaces the
 	// pod), so the PATCH never re-applies a template — the pod's own
 	// attributes carry the settings the template seeded at create.
-	if !plan.Image.IsNull() && !plan.Image.IsUnknown() {
+	// Sending image restarts the container even with the value it already has,
+	// so it goes only when it changed: a rename or a ports change must not
+	// restart the pod.
+	if !plan.Image.IsNull() && !plan.Image.IsUnknown() && !plan.Image.Equal(state.Image) {
 		body.Image = plan.Image.ValueStringPointer()
 	}
 	// Mount fields are patchable; the mount kind is not, which the schema
@@ -799,10 +802,8 @@ func (r *podResource) Update(ctx context.Context, req resource.UpdateRequest, re
 
 	if !podPatchChanged(plan, state) && plannedConfigured == priorConfigured {
 		// Only provider-side settings changed (wait_for_ready, timeouts) or a
-		// desired_state the action below applies. The PATCH re-sends the image,
-		// which restarts the container even with the same value, so it is not
-		// sent for an update that changes nothing it carries. The pod is read
-		// fresh: the status in state is as old as the last refresh, and the
+		// desired_state the action below applies. The PATCH carries nothing for
+		// such an update, so it is not sent. The pod is read fresh: the status in state is as old as the last refresh, and the
 		// action below is chosen from it.
 		unchanged := state
 		unchanged.DesiredState = plan.DesiredState

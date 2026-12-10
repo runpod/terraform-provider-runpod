@@ -26,6 +26,7 @@ Upgrade to 2.0.0, which makes no REST v1 call, with the
 ## Unreleased
 
 - `runpod_pod` and `runpod_serverless_endpoint` take an optional `wait_for_ready` argument and a `timeouts` block (`create`, `update`). With `wait_for_ready = true` an apply returns once the container is up instead of when the API accepts the change, and the pod's `runtime` is filled in the same apply. A pod waits after create and after `desired_state` starts it; an endpoint waits for `workers_min` workers on its current configuration after create, and after an update that rolls its workers or raises `workers_min`. A failed wait on create leaves the resource tainted. The default is no wait, so existing configurations plan no change.
+- `runpod_pod` and `runpod_serverless_endpoint` no longer send a PATCH for an update that changes nothing the PATCH carries. A pod update that changes only `desired_state` (or `wait_for_ready` or `timeouts`) now only starts or stops the pod, and an endpoint update that changes only `wait_for_ready` or `timeouts` sends no PATCH. `runpod_pod` also sends `image` in a PATCH only when it changed, because sending it restarts the container even with the same value; a rename or a ports change no longer restarts the pod.
 
 ## 2.0.0 (2026-10-28; release candidates 2.0.0-rc.1 on 2026-10-13, 2.0.0-rc.2 on 2026-10-14, 2.0.0-rc.3 on 2026-10-19, 2.0.0-rc.4 on 2026-10-27)
 

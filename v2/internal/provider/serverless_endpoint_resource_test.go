@@ -70,7 +70,11 @@ func TestServerlessEndpointUpdateDetachesTheGlobalVolume(t *testing.T) {
 			state, _ := endpointShimObjects(ctx, t, r, "inference", map[string]attr.Value{
 				"global_volumes": endpointGlobalVolumes(ctx, t, "gsb_abc"),
 			})
-			plan, config := endpointShimObjects(ctx, t, r, "inference", map[string]attr.Value{"global_volumes": testCase.planned})
+			// The rename makes the update carry something, so the PATCH is sent.
+			plan, config := endpointShimObjects(ctx, t, r, "inference", map[string]attr.Value{
+				"name":           types.StringValue("renamed"),
+				"global_volumes": testCase.planned,
+			})
 
 			resp := &resource.UpdateResponse{State: tfsdk.State{Schema: s, Raw: state}}
 			r.Update(ctx, resource.UpdateRequest{

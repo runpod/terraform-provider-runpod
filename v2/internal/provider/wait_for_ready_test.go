@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,7 @@ type waitStub struct {
 	mu       sync.Mutex
 	answers  map[string][]string
 	requests []string
+	bodies   []string
 }
 
 func newWaitStub(t *testing.T, answers map[string][]string) (*httptest.Server, *waitStub) {
@@ -30,8 +32,10 @@ func newWaitStub(t *testing.T, answers map[string][]string) (*httptest.Server, *
 	stub := &waitStub{answers: answers}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route := r.Method + " " + r.URL.Path
+		sent, _ := io.ReadAll(r.Body)
 		stub.mu.Lock()
 		stub.requests = append(stub.requests, route)
+		stub.bodies = append(stub.bodies, string(sent))
 		queue, ok := stub.answers[route]
 		var body string
 		if ok {
@@ -55,6 +59,18 @@ func newWaitStub(t *testing.T, answers map[string][]string) (*httptest.Server, *
 	}))
 	t.Cleanup(srv.Close)
 	return srv, stub
+}
+
+// bodyOf returns the body of the first request made to route.
+func (s *waitStub) bodyOf(route string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, got := range s.requests {
+		if got == route {
+			return s.bodies[i]
+		}
+	}
+	return ""
 }
 
 func (s *waitStub) sequence() string {
@@ -440,6 +456,7 @@ func TestServerlessEndpointUpdateWaitsOnlyWhenWorkersRoll(t *testing.T) {
 				"version":     testCase.stateVer,
 			})
 			plan, config := endpointShimObjects(ctx, t, r, "inference", map[string]attr.Value{
+				"name":           types.StringValue("renamed"),
 				"workers_min":    types.Int64Value(testCase.planMin),
 				"wait_for_ready": types.BoolValue(true),
 			})
@@ -480,6 +497,7 @@ func TestServerlessEndpointUpdateWaitsForTheNewWorkers(t *testing.T) {
 		"version":     types.Int64Value(5),
 	})
 	plan, config := endpointShimObjects(ctx, t, r, "inference", map[string]attr.Value{
+		"name":           types.StringValue("renamed"),
 		"workers_min":    types.Int64Value(1),
 		"wait_for_ready": types.BoolValue(true),
 		"timeouts":       waitTimeouts("", "100ms"),
@@ -498,5 +516,78 @@ func TestServerlessEndpointUpdateWaitsForTheNewWorkers(t *testing.T) {
 	resp.State.Get(ctx, &saved)
 	if saved.Version.ValueInt64() != 6 {
 		t.Errorf("version = %v, want the update saved in state", saved.Version)
+	}
+}
+
+func TestPodUpdateSendsTheImageOnlyWhenItChanged(t *testing.T) {
+	// Sending image restarts the container even with the value it already has,
+	// so a rename must not carry it.
+	ctx := context.Background()
+	for _, testCase := range []struct {
+		name      string
+		image     string
+		wantImage bool
+	}{
+		{"rename only", "runpod/pytorch:1.0.2", false},
+		{"image changed", "runpod/pytorch:2.0.0", true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			resp, stub, _ := updatePodForWait(ctx, t, map[string][]string{
+				"PATCH /v2/pods/pod_abc": {podWaitJSON("RUNNING", podUp)},
+			},
+				map[string]attr.Value{"id": types.StringValue("pod_abc"), "status": types.StringValue("RUNNING")},
+				map[string]attr.Value{
+					"id":    types.StringValue("pod_abc"),
+					"name":  types.StringValue("renamed"),
+					"image": types.StringValue(testCase.image),
+				})
+			if resp.Diagnostics.HasError() {
+				t.Fatal(resp.Diagnostics)
+			}
+			body := stub.bodyOf("PATCH /v2/pods/pod_abc")
+			if got := strings.Contains(body, `"image"`); got != testCase.wantImage {
+				t.Errorf("PATCH body = %s, image sent = %v, want %v", body, got, testCase.wantImage)
+			}
+		})
+	}
+}
+
+func TestServerlessEndpointUpdateOfOnlyProviderSettingsSendsNothing(t *testing.T) {
+	// The PATCH re-sends the whole configuration, and with template_id set the
+	// API re-applies the template, so an update that changes only
+	// wait_for_ready or timeouts must not make the call.
+	ctx := context.Background()
+	const workersPath = "GET /v2/serverless/ep_abc/workers"
+	srv, stub := newWaitStub(t, map[string][]string{
+		workersPath: {workersWaitJSON(5, "RUNNING", false, 8)},
+	})
+	r := &serverlessEndpointResource{client: shimTestClient(t, srv.URL)}
+	s, _ := shimResourceSchema(ctx, t, r)
+	state := endpointWaitObjects(ctx, t, r, map[string]attr.Value{
+		"workers_min": types.Int64Value(1),
+		"version":     types.Int64Value(5),
+	})
+	plan, config := endpointShimObjects(ctx, t, r, "inference", map[string]attr.Value{
+		"workers_min":    types.Int64Value(1),
+		"wait_for_ready": types.BoolValue(true),
+		"timeouts":       waitTimeouts("", "5m"),
+	})
+
+	resp := &resource.UpdateResponse{State: tfsdk.State{Schema: s, Raw: state}}
+	r.Update(ctx, resource.UpdateRequest{
+		Plan:   tfsdk.Plan{Schema: s, Raw: plan},
+		State:  tfsdk.State{Schema: s, Raw: state},
+		Config: tfsdk.Config{Schema: s, Raw: config},
+	}, resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+	if got := stub.sequence(); got != workersPath {
+		t.Errorf("requests = %s, want no PATCH", got)
+	}
+	var saved serverlessEndpointResourceModel
+	resp.State.Get(ctx, &saved)
+	if !saved.WaitForReady.ValueBool() || saved.Timeouts.IsNull() {
+		t.Errorf("wait_for_ready = %v, timeouts null = %v, want the planned settings saved", saved.WaitForReady, saved.Timeouts.IsNull())
 	}
 }

@@ -426,7 +426,7 @@ func (r *serverlessEndpointResource) Schema(ctx context.Context, _ resource.Sche
 			},
 			"version": schema.Int64Attribute{
 				Computed: true,
-				Description: "Deprecated. The endpoint's configuration version, which the platform increments on every change, preserving the 1.x version attribute. " +
+				Description: "Deprecated. The endpoint's configuration version, which the platform increments when a change alters how workers run, such as env or image; a rename or a workers_min change does not. Preserves the 1.x version attribute. " +
 					"Read from the REST v2 workers listing; the runpod_endpoint_workers data source reports the same value as endpoint_version.",
 				DeprecationMessage: endpointWorkersDeprecation,
 				PlanModifiers:      []planmodifier.Int64{legacyShimUnknownInt64()},
@@ -821,6 +821,21 @@ func (r *serverlessEndpointResource) Update(ctx context.Context, req resource.Up
 		return
 	}
 
+	if !endpointPatchChanged(plan, state, config) {
+		// Only provider-side settings changed (wait_for_ready, timeouts). The
+		// PATCH re-sends the whole configuration, and with template_id set the
+		// API re-applies the template, so it is not sent for an update that
+		// changes nothing it carries. The state is kept as it was.
+		unchanged := state
+		unchanged.WaitForReady = plan.WaitForReady
+		unchanged.Timeouts = plan.Timeouts
+		workersDiags, ownerDiags := r.readLegacyEndpointFieldsSplit(ctx, &unchanged)
+		resp.Diagnostics.Append(resp.State.Set(ctx, &unchanged)...)
+		resp.Diagnostics.Append(workersDiags...)
+		resp.Diagnostics.Append(ownerDiags...)
+		return
+	}
+
 	apiResp, err := r.client.Serverless.UpdateEndpointWithResponse(ctx, state.Id.ValueString(), body)
 	if err != nil {
 		resp.Diagnostics.AddError("Updating serverless endpoint failed", err.Error())
@@ -857,6 +872,47 @@ func (r *serverlessEndpointResource) Update(ctx context.Context, req resource.Up
 	resp.Diagnostics.Append(waitDiags...)
 	resp.Diagnostics.Append(workersDiags...)
 	resp.Diagnostics.Append(ownerDiags...)
+}
+
+// endpointPatchChanged reports whether the plan changes anything Update sends
+// in the PATCH. Attributes the plan leaves null or unknown are not sent, so
+// they do not count. The registry is compared from the configuration, as it is
+// sent from there.
+func endpointPatchChanged(plan, state, config serverlessEndpointResourceModel) bool {
+	for _, pair := range [][2]attr.Value{
+		{plan.Name, state.Name},
+		{plan.Image, state.Image},
+		{plan.TemplateId, state.TemplateId},
+		{plan.Cpu, state.Cpu},
+		{plan.GpuPools, state.GpuPools},
+		{plan.GpuCount, state.GpuCount},
+		{plan.ExcludedTypes, state.ExcludedTypes},
+		{plan.AllowedCudaVersions, state.AllowedCudaVersions},
+		{plan.MinCudaVersion, state.MinCudaVersion},
+		{plan.Flashboot, state.Flashboot},
+		{plan.ScalingType, state.ScalingType},
+		{plan.ScalingValue, state.ScalingValue},
+		{plan.WorkersMin, state.WorkersMin},
+		{plan.WorkersMax, state.WorkersMax},
+		{plan.IdleTimeout, state.IdleTimeout},
+		{plan.Disk, state.Disk},
+		{plan.Timeout, state.Timeout},
+		{config.Registry, state.Registry},
+		{plan.Env, state.Env},
+		{plan.DataCenterIds, state.DataCenterIds},
+		{plan.NetworkVolumes, state.NetworkVolumes},
+		{plan.GlobalVolumes, state.GlobalVolumes},
+		{plan.Ports, state.Ports},
+	} {
+		planned := pair[0]
+		if planned.IsNull() || planned.IsUnknown() {
+			continue
+		}
+		if !planned.Equal(pair[1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // updateRollsWorkers reports whether an applied update leaves workers to wait

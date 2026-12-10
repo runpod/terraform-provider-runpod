@@ -161,7 +161,7 @@ jobs:
     name: Release
     needs: gate
     if: needs.gate.outputs.release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: write
     # Per tag, and on the build rather than the workflow: a group that also held

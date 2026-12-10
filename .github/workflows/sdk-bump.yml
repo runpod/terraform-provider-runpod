@@ -8,7 +8,7 @@
 #
 # It is opened with GITHUB_TOKEN, so no pull_request event is raised for it and
 # test.yml does not start by itself. The last steps ask for that run against the
-# branch and say so in Slack, since its checks then live in the Actions tab
+# branch and link it in Slack, since its checks then live in the Actions tab
 # rather than on the pull request.
 name: SDK bump
 
@@ -177,7 +177,30 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run test.yml --ref "$BRANCH"
+        run: |
+          set -euo pipefail
+          # The dispatch answers with no run id, so the run is matched the way
+          # console-agent-evals matches the js-sdk spec update: on the branch, the
+          # event and the time. test.yml pushes only on main, so a dispatch on this
+          # branch after this moment is ours.
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run test.yml --ref "$BRANCH"
+          # A minute of looking. A link not found costs the reviewer one click in
+          # the Actions tab; failing here would disown a run that is already going,
+          # so the lookup swallows its own errors and only the dispatch can fail
+          # this step.
+          url=""
+          for _ in $(seq 12); do
+            sleep 5
+            url=$(gh run list --workflow test.yml --branch "$BRANCH" --event workflow_dispatch \
+                  --limit 10 --json createdAt,url \
+                  --jq "[.[] | select(.createdAt >= \"$since\")] | .[0].url // empty" || true)
+            [ -z "$url" ] || break
+          done
+          if [ -z "$url" ]; then
+            echo "::warning::the test run did not appear within a minute; the message points at the Actions tab instead"
+          fi
+          echo "run-url=$url" >> "$GITHUB_OUTPUT"
 
       # The reviewer first, the link second, what to do last. Two outcomes reach
       # here: a bump waiting for review, or a branch left alone because someone
@@ -194,6 +217,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           THEIRS: ${{ steps.branch.outputs.theirs }}
           CHECKS: ${{ steps.checks.outcome }}
+          RUN_URL: ${{ steps.checks.outputs.run-url }}
         run: |
           set -euo pipefail
           if [ -z "$SLACK_WEBHOOK_URL" ]; then
@@ -212,9 +236,12 @@ jobs:
                       + "Move the pin there by hand, or close it and the next run will reopen it.")}
             ' > "$RUNNER_TEMP/slack.json"
           else
-            # The checks step is allowed to fail, so say which of the two
-            # happened rather than promising a run that was never started.
-            if [ "${CHECKS:-}" = "success" ]; then
+            # The checks step is allowed to fail, and the run it starts is not
+            # always found in time, so say which of the three happened rather
+            # than promising a link that is not there.
+            if [ "${CHECKS:-}" = "success" ] && [ -n "${RUN_URL:-}" ]; then
+              checks="I started the *test* workflow against the branch: ${RUN_URL}"
+            elif [ "${CHECKS:-}" = "success" ]; then
               checks="I started the *test* workflow against the branch; its run is in the Actions tab, not on the pull request."
             else
               checks="I could not start the *test* workflow. Start it by hand: Actions → test → Run workflow on \`${BRANCH}\`."

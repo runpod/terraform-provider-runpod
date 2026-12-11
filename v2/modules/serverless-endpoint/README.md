@@ -40,7 +40,7 @@ Build and run it with the shared flow in [../README.md](../README.md), then
 
 ```hcl
 module "serverless_endpoint" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/serverless-endpoint?ref=v2.1.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/serverless-endpoint?ref=v2.2.0"
 
   name        = "inference"
   gpu_pools   = ["ADA_24"]
@@ -54,13 +54,13 @@ module "serverless_endpoint" {
 | Name | Version |
 | ---- | ------- |
 | terraform | >= 1.6 |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Resources
 

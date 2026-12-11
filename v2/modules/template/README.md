@@ -26,7 +26,7 @@ Build and run it with the shared flow in [../README.md](../README.md), then
 
 ```hcl
 module "template" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/template?ref=v2.1.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/template?ref=v2.2.0"
 
   name  = "pytorch-base"
   image = "runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04"
@@ -40,13 +40,13 @@ module "template" {
 | Name | Version |
 | ---- | ------- |
 | terraform | >= 1.6 |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Resources
 

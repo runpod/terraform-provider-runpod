@@ -26,7 +26,7 @@ Build and run it with the shared flow in [../README.md](../README.md).
 
 ```hcl
 module "registry" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/registry?ref=v2.1.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/registry?ref=v2.2.0"
 
   name     = "ghcr"
   username = var.registry_username
@@ -40,13 +40,13 @@ module "registry" {
 | Name | Version |
 | ---- | ------- |
 | terraform | >= 1.6 |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Resources
 

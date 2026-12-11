@@ -20,7 +20,7 @@ terraform {
   required_providers {
     runpod = {
       source  = "runpod/runpod"
-      version = "~> 2.1"
+      version = "~> 2.2"
     }
   }
 }

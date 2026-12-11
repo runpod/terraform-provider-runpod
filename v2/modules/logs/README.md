@@ -24,7 +24,7 @@ Build and run it with the shared flow in [../README.md](../README.md).
 
 ```hcl
 module "logs" {
-  source = "github.com/runpod/terraform-provider-runpod//v2/modules/logs?ref=v2.1.0"
+  source = "github.com/runpod/terraform-provider-runpod//v2/modules/logs?ref=v2.2.0"
 
   pod_id     = "gfj8b292vyg08g"
   log_source = "container"
@@ -38,13 +38,13 @@ module "logs" {
 | Name | Version |
 | ---- | ------- |
 | terraform | >= 1.6 |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| runpod | ~> 2.1 |
+| runpod | ~> 2.2 |
 
 ## Resources
 

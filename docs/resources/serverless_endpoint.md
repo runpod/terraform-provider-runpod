@@ -128,6 +128,8 @@ the Guides section documents each one.
 - `registry` (String) Registry credential ID (runpod_registry) for pulling private worker images. A template can supply one. Removing it from the configuration leaves the credential attached: the provider cannot clear it yet. With template_id set and registry left unset, every update plans registry as (known after apply), because the API re-applies the template, and the template's current credential, on each update.
 - `template_id` (String) Serverless template to base the endpoint on, resolved into the same container settings this resource sets directly (image, args, disk, ports, env, registry); explicit attributes win, except env, which is merged per key with the endpoint's values winning. Must be a serverless template. The API applies it once and keeps no link to it, so the value is remembered from the configuration rather than read back.
 - `timeout` (Number) Per-request execution timeout in milliseconds.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
+- `wait_for_ready` (Boolean) Wait until the container is up before the apply finishes, instead of when the API accepts the change. Null and false both skip the wait. The wait is bounded by the `timeouts` block (10 minutes by default). If it fails on create, the resource is saved in state but tainted, so the next apply replaces it; if it fails on update, the change is saved and the apply reports the error. The wait counts workers that are running on the endpoint's current configuration, and needs workers_min of them; with workers_min = 0 it ends once the endpoint can be read. An update waits only when it rolls the workers (the endpoint's configuration version increases) or raises workers_min; when the version is unknown, only a workers_min increase waits. A worker counts once its container runs; the wait cannot tell whether the handler inside serves requests.
 - `workers_max` (Number) Maximum number of workers.
 - `workers_min` (Number) Minimum number of workers.
 
@@ -138,7 +140,7 @@ the Guides section documents each one.
 - `request_urls` (Attributes) Invocation URLs the API reports for this endpoint. A QUEUE endpoint fills the job operations (run, run_sync, status, stream, cancel, retry, purge_queue, health); a LOAD_BALANCER endpoint fills base and health, since its remaining paths are worker-defined. The attributes that do not apply to the endpoint's routing type are null. (see [below for nested schema](#nestedatt--request_urls))
 - `template_version` (Number, Deprecated) Deprecated. Version of the template the endpoint was built from, preserving the 1.x template_version attribute. Always null: neither REST v2 nor the GraphQL API reports this value. Kept so a 1.x configuration that references it still plans; removed in a later major release.
 - `users` (List of String, Deprecated) Deprecated. Account that owns the endpoint, as a one-element list, preserving the 1.x users attribute and its shape. Served by the deprecated GraphQL shim, because REST v2 does not report it yet. Removed once REST v2 reports it.
-- `version` (Number, Deprecated) Deprecated. The endpoint's configuration version, which the platform increments on every change, preserving the 1.x version attribute. Read from the REST v2 workers listing; the runpod_endpoint_workers data source reports the same value as endpoint_version.
+- `version` (Number, Deprecated) Deprecated. The endpoint's configuration version, which the platform increments when a change alters how workers run, such as env or image; a rename or a workers_min change does not. Preserves the 1.x version attribute. Read from the REST v2 workers listing; the runpod_endpoint_workers data source reports the same value as endpoint_version.
 - `workers` (Attributes List, Deprecated) Deprecated. Workers active on the endpoint at the moment it was read, preserving the 1.x workers attribute. Allocation changes with load, so this is a snapshot. Read from the REST v2 workers listing; the runpod_endpoint_workers data source is the supported view of the same workers, with more detail. (see [below for nested schema](#nestedatt--workers))
 
 <a id="nestedatt--cpu"></a>
@@ -148,6 +150,15 @@ Required:
 
 - `cpu_type_id` (String) CPU flavor identifier from the catalog, e.g. "cpu5c".
 - `vcpu_count` (Number) Number of vCPUs per worker. Must be valid for the flavor and a power of two.
+
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String) A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as "30s" or "2h45m". Valid time units are "s" (seconds), "m" (minutes), "h" (hours).
+- `update` (String) A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as "30s" or "2h45m". Valid time units are "s" (seconds), "m" (minutes), "h" (hours).
 
 
 <a id="nestedatt--request_urls"></a>

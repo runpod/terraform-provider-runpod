@@ -825,10 +825,16 @@ func (r *serverlessEndpointResource) Update(ctx context.Context, req resource.Up
 		// Only provider-side settings changed (wait_for_ready, timeouts). The
 		// PATCH re-sends the whole configuration, and with template_id set the
 		// API re-applies the template, so it is not sent for an update that
-		// changes nothing it carries. The state is kept as it was.
+		// changes nothing it carries. The state is kept as it was, except for
+		// the settings that live only in configuration and state: they are
+		// never sent or read back, so the plan is their value (including null
+		// when they were removed).
 		unchanged := state
 		unchanged.WaitForReady = plan.WaitForReady
 		unchanged.Timeouts = plan.Timeouts
+		unchanged.TemplateId = plan.TemplateId
+		unchanged.GpuTypePriority = plan.GpuTypePriority
+		unchanged.CpuFlavorPriority = plan.CpuFlavorPriority
 		workersDiags, ownerDiags := r.readLegacyEndpointFieldsSplit(ctx, &unchanged)
 		resp.Diagnostics.Append(resp.State.Set(ctx, &unchanged)...)
 		resp.Diagnostics.Append(workersDiags...)

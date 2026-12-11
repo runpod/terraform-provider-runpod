@@ -591,3 +591,73 @@ func TestServerlessEndpointUpdateOfOnlyProviderSettingsSendsNothing(t *testing.T
 		t.Errorf("wait_for_ready = %v, timeouts null = %v, want the planned settings saved", saved.WaitForReady, saved.Timeouts.IsNull())
 	}
 }
+
+func TestServerlessEndpointUpdateWithoutAPatchTakesConfigOnlySettingsFromThePlan(t *testing.T) {
+	// template_id and the deprecated priorities are never read back, and none
+	// of them makes the PATCH worth sending. When they are the only change,
+	// the state must still end up with the planned value, or Terraform fails
+	// the apply as inconsistent.
+	ctx := context.Background()
+	const workersPath = "GET /v2/serverless/ep_abc/workers"
+	for name, testCase := range map[string]struct {
+		before, after map[string]attr.Value
+		check         func(serverlessEndpointResourceModel) (string, bool)
+	}{
+		"template_id removed": {
+			before: map[string]attr.Value{"template_id": types.StringValue("tpl_abc")},
+			after:  map[string]attr.Value{},
+			check: func(m serverlessEndpointResourceModel) (string, bool) {
+				return fmt.Sprintf("template_id = %v", m.TemplateId), m.TemplateId.IsNull()
+			},
+		},
+		"gpu_type_priority changed": {
+			before: map[string]attr.Value{"gpu_type_priority": types.StringValue("availability")},
+			after:  map[string]attr.Value{"gpu_type_priority": types.StringValue("cost")},
+			check: func(m serverlessEndpointResourceModel) (string, bool) {
+				return fmt.Sprintf("gpu_type_priority = %v", m.GpuTypePriority), m.GpuTypePriority.ValueString() == "cost"
+			},
+		},
+		"gpu_type_priority removed": {
+			before: map[string]attr.Value{"gpu_type_priority": types.StringValue("availability")},
+			after:  map[string]attr.Value{},
+			check: func(m serverlessEndpointResourceModel) (string, bool) {
+				return fmt.Sprintf("gpu_type_priority = %v", m.GpuTypePriority), m.GpuTypePriority.IsNull()
+			},
+		},
+		"cpu_flavor_priority changed": {
+			before: map[string]attr.Value{"cpu_flavor_priority": types.StringValue("availability")},
+			after:  map[string]attr.Value{"cpu_flavor_priority": types.StringValue("cost")},
+			check: func(m serverlessEndpointResourceModel) (string, bool) {
+				return fmt.Sprintf("cpu_flavor_priority = %v", m.CpuFlavorPriority), m.CpuFlavorPriority.ValueString() == "cost"
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, stub := newWaitStub(t, map[string][]string{
+				workersPath: {workersWaitJSON(5, "RUNNING", false, 8)},
+			})
+			r := &serverlessEndpointResource{client: shimTestClient(t, srv.URL)}
+			s, _ := shimResourceSchema(ctx, t, r)
+			state := endpointWaitObjects(ctx, t, r, testCase.before)
+			plan, config := endpointShimObjects(ctx, t, r, "inference", testCase.after)
+
+			resp := &resource.UpdateResponse{State: tfsdk.State{Schema: s, Raw: state}}
+			r.Update(ctx, resource.UpdateRequest{
+				Plan:   tfsdk.Plan{Schema: s, Raw: plan},
+				State:  tfsdk.State{Schema: s, Raw: state},
+				Config: tfsdk.Config{Schema: s, Raw: config},
+			}, resp)
+			if resp.Diagnostics.HasError() {
+				t.Fatal(resp.Diagnostics)
+			}
+			if got := stub.sequence(); got != workersPath {
+				t.Errorf("requests = %s, want no PATCH", got)
+			}
+			var saved serverlessEndpointResourceModel
+			resp.State.Get(ctx, &saved)
+			if desc, ok := testCase.check(saved); !ok {
+				t.Errorf("saved %s, want the planned value", desc)
+			}
+		})
+	}
+}
